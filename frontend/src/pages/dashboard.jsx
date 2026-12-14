@@ -5,23 +5,8 @@ import AppNav from "../components/AppNav";
 import TransactionModal from "../components/TransactionModal";
 import ConfirmDialog from "../components/ConfirmDialog";
 import SpendingChart from "../components/SpendingChart";
+import MonthPicker from "../components/MonthPicker";
 import styles from "./dashboard.module.css";
-
-const MONTHS = [
-  { value: "", label: "All time" },
-  { value: "2025-01", label: "Jan 2025" }, { value: "2025-02", label: "Feb 2025" },
-  { value: "2025-03", label: "Mar 2025" }, { value: "2025-04", label: "Apr 2025" },
-  { value: "2025-05", label: "May 2025" }, { value: "2025-06", label: "Jun 2025" },
-  { value: "2025-07", label: "Jul 2025" }, { value: "2025-08", label: "Aug 2025" },
-  { value: "2025-09", label: "Sep 2025" }, { value: "2025-10", label: "Oct 2025" },
-  { value: "2025-11", label: "Nov 2025" }, { value: "2025-12", label: "Dec 2025" },
-  { value: "2026-01", label: "Jan 2026" }, { value: "2026-02", label: "Feb 2026" },
-  { value: "2026-03", label: "Mar 2026" }, { value: "2026-04", label: "Apr 2026" },
-  { value: "2026-05", label: "May 2026" }, { value: "2026-06", label: "Jun 2026" },
-  { value: "2026-07", label: "Jul 2026" }, { value: "2026-08", label: "Aug 2026" },
-  { value: "2026-09", label: "Sep 2026" }, { value: "2026-10", label: "Oct 2026" },
-  { value: "2026-11", label: "Nov 2026" }, { value: "2026-12", label: "Dec 2026" },
-];
 
 function fmt(amount) {
   return new Intl.NumberFormat("en-IN", {
@@ -249,18 +234,18 @@ export default function Dashboard() {
               </div>
 
               <div className={styles.filterGroup}>
-                <label htmlFor="filter-month" className={styles.filterLabel}>Month</label>
-                <select
-                  id="filter-month"
-                  name="month"
+                <span className={styles.filterLabel}>Month</span>
+                <MonthPicker
                   value={filters.month}
-                  onChange={handleFilterChange}
-                  className={styles.select}
-                >
-                  {MONTHS.map((m) => (
-                    <option key={m.value} value={m.value}>{m.label}</option>
-                  ))}
-                </select>
+                  onChange={(monthVal) =>
+                    setFilters((prev) => ({
+                      ...prev,
+                      month: monthVal,
+                      page: 1,
+                      ...(monthVal ? { from: "", to: "" } : {}),
+                    }))
+                  }
+                />
               </div>
 
               <div className={styles.filterGroup}>
@@ -329,8 +314,12 @@ export default function Dashboard() {
                     onChange={handleFilterChange}
                     className={styles.select}
                   >
-                    <option value="desc">Newest / High</option>
-                    <option value="asc">Oldest / Low</option>
+                    <option value="desc">
+                      {filters.sortBy === "amount" ? "Highest first" : filters.sortBy === "type" ? "Z → A" : "Newest first"}
+                    </option>
+                    <option value="asc">
+                      {filters.sortBy === "amount" ? "Lowest first" : filters.sortBy === "type" ? "A → Z" : "Oldest first"}
+                    </option>
                   </select>
                 </div>
               </div>

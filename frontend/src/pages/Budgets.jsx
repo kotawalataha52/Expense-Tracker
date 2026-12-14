@@ -3,6 +3,7 @@ import API from "../api/axiosInstance";
 import AppNav from "../components/AppNav";
 import BudgetModal from "../components/BudgetModal";
 import ConfirmDialog from "../components/ConfirmDialog";
+import MonthPicker from "../components/MonthPicker";
 import styles from "./Budgets.module.css";
 
 function fmt(amount) {
@@ -82,13 +83,13 @@ export default function Budgets() {
                         <p className={styles.subtitle}>Track category limits and projected month-end spending</p>
                     </div>
                     <div className={styles.controls}>
-                        <input
-                            type="month"
-                            value={month}
-                            onChange={(e) => setMonth(e.target.value)}
-                            className={styles.monthInput}
-                            aria-label="Select month"
-                        />
+                        <div style={{ minWidth: 210 }}>
+                            <MonthPicker
+                                value={month}
+                                onChange={(val) => val && setMonth(val)}
+                                allowAllTime={false}
+                            />
+                        </div>
                         <button
                             className={styles.primaryBtn}
                             onClick={() => { setEditData(null); setShowModal(true); }}
