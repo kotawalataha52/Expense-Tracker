@@ -31,9 +31,10 @@ export default function Login() {
       login(user, accessToken);
       navigate(from, { replace: true });
     } catch (err) {
-      setError(
-        err.response?.data?.message || "Login failed. Please try again."
-      );
+      const msg = !err.response
+        ? "Cannot reach the server. Make sure the backend server is running."
+        : err.response?.data?.message || "Login failed. Please try again.";
+      setError(msg);
     } finally {
       setLoading(false);
     }

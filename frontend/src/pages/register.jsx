@@ -48,9 +48,10 @@ export default function Register() {
       login(user, accessToken);
       navigate("/dashboard", { replace: true });
     } catch (err) {
-      setError(
-        err.response?.data?.message || "Registration failed. Please try again."
-      );
+      const msg = !err.response
+        ? "Cannot reach the server. Make sure the backend server is running."
+        : err.response?.data?.message || "Registration failed. Please try again.";
+      setError(msg);
     } finally {
       setLoading(false);
     }

@@ -16,16 +16,21 @@ import { ApiError } from "./utils/ApiError.js";
 
 const app = express();
 
+app.set("trust proxy", 1);
 app.use(helmet());
 
-const rawOrigins = process.env.CORS_ORIGIN && process.env.CORS_ORIGIN !== "*"
-    ? process.env.CORS_ORIGIN.split(",").map((o) => o.trim()).filter(Boolean)
-    : ["http://localhost:5173"];
+function getAllowedOrigins() {
+    if (process.env.CORS_ORIGIN && process.env.CORS_ORIGIN !== "*") {
+        return process.env.CORS_ORIGIN.split(",").map((o) => o.trim()).filter(Boolean);
+    }
+    return ["http://localhost:5173", "http://127.0.0.1:5173"];
+}
 
 app.use(
     cors({
         origin: (origin, callback) => {
-            if (!origin || rawOrigins.includes(origin)) {
+            const allowedOrigins = getAllowedOrigins();
+            if (!origin || allowedOrigins.includes(origin)) {
                 return callback(null, true);
             }
             return callback(new ApiError(403, "Not allowed by CORS"));
