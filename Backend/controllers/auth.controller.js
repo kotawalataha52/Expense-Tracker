@@ -9,12 +9,19 @@ function hashToken(token) {
     return crypto.createHash("sha256").update(token).digest("hex");
 }
 
-export function getRefreshCookieOptions() {
-    const isProd = process.env.NODE_ENV === "production";
+export function getRefreshCookieOptions(req) {
+    const isTest = process.env.NODE_ENV === "test";
+    const isHttps = !isTest && (
+        process.env.NODE_ENV === "production" ||
+        process.env.RENDER === "true" ||
+        process.env.COOKIE_SECURE === "true" ||
+        req?.secure ||
+        req?.headers?.["x-forwarded-proto"] === "https"
+    );
     return {
         httpOnly: true,
-        secure: isProd || process.env.COOKIE_SECURE === "true",
-        sameSite: isProd ? "none" : "lax",
+        secure: isHttps,
+        sameSite: isHttps ? "none" : "lax",
         maxAge: 7 * 24 * 60 * 60 * 1000,
         path: "/",
     };
@@ -69,7 +76,7 @@ const userLogin = asyncHandler(async (req, res) => {
 
     return res
         .status(200)
-        .cookie("refreshToken", refreshToken, getRefreshCookieOptions())
+        .cookie("refreshToken", refreshToken, getRefreshCookieOptions(req))
         .json(
             new ApiResponse(
                 200,
@@ -108,7 +115,7 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
 
     return res
         .status(200)
-        .cookie("refreshToken", newRefreshToken, getRefreshCookieOptions())
+        .cookie("refreshToken", newRefreshToken, getRefreshCookieOptions(req))
         .json(
             new ApiResponse(
                 200,
@@ -133,7 +140,7 @@ const userLogout = asyncHandler(async (req, res) => {
         await User.findByIdAndUpdate(req.user._id, { $unset: { refreshToken: 1 } });
     }
 
-    const cookieOpts = getRefreshCookieOptions();
+    const cookieOpts = getRefreshCookieOptions(req);
     delete cookieOpts.maxAge;
 
     return res
