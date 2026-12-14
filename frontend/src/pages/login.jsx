@@ -26,7 +26,7 @@ export default function Login() {
     setLoading(true);
     setError("");
     try {
-      const { data } = await API.post("/users/login", formData);
+      const { data } = await API.post("/auth/login", formData);
       const { user, accessToken } = data.data;
       login(user, accessToken);
       navigate(from, { replace: true });

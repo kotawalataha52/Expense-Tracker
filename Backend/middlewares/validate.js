@@ -1,68 +1,38 @@
-import { body } from "express-validator";
+import { z } from "zod";
+import { ApiError } from "../utils/ApiError.js";
 
-export const validateCategory = [
-    body("name").notEmpty().isString().withMessage("Name is required"),
-    body("type").notEmpty().isIn(["income", "expense"]).withMessage("Invalid category type.It should be either income or expense")
-];
+/**
+ * Reusable Zod request validation middleware.
+ * Accepts either a Zod schema covering { body, query, params } or an object
+ * with optional body/query/params Zod schemas.
+ */
+export const validate = (schema) => (req, res, next) => {
+    const zodSchema = schema instanceof z.ZodType
+        ? schema
+        : z.object({
+            body: schema.body ?? z.any(),
+            query: schema.query ?? z.any(),
+            params: schema.params ?? z.any(),
+        });
 
-export const validateUpdateCategory = [
-    body("name").optional().notEmpty().isString().withMessage("Name must be a string"),
-    body("type").optional().isIn(["income", "expense"]).withMessage("Invalid category type.It should be either income or expense"),
-    body().custom((value, { req }) => {
-        if (!req.body.name && !req.body.type) {
-            throw new Error("At least one field (name or type) is required for update");
-        }
-        return true;
-    })
-];
+    const result = zodSchema.safeParse({
+        body: req.body ?? {},
+        query: req.query ?? {},
+        params: req.params ?? {},
+    });
 
-export const validateTransaction = [
-   body("amount")
-    .notEmpty().withMessage("Amount is required")
-    .isNumeric().withMessage("Amount must be a number"),
-
-body("type")
-    .notEmpty().withMessage("Type is required")
-    .isIn(["income", "expense"])
-    .withMessage("Invalid transaction type"),
-
-body("category")
-    .notEmpty().withMessage("Category is required")
-    .isMongoId().withMessage("Invalid category ID"),
-
-body("note")
-    .optional()
-    .isString().withMessage("Note must be a string")
-
-];
-
-export const validateUpdateTransaction = [
-   body("amount")
-    .optional()
-    .isNumeric().withMessage("Amount must be a number"),
-
-body("type")
-    .optional()
-    .isIn(["income", "expense"])
-    .withMessage("Invalid transaction type"),
-
-body("category")
-    .optional()
-    .isMongoId().withMessage("Invalid category ID"),
-
-body("note")
-    .optional()
-    .isString().withMessage("Note must be a string"),
-
-body().custom((value, { req }) => {
-    if (
-        req.body.amount === undefined &&
-        req.body.type === undefined &&
-        req.body.category === undefined &&
-        req.body.note === undefined
-    ) {
-        throw new Error("At least one field is required for update");
+    if (!result.success) {
+        const errors = result.error.issues.map((issue) => ({
+            field: issue.path.filter((p) => !["body", "query", "params"].includes(p)).join(".") || issue.path.join("."),
+            message: issue.message,
+        }));
+        const message = errors.map((e) => e.message).join(", ") || "Validation failed";
+        return next(new ApiError(400, message, errors));
     }
-    return true;
-})
-];
+
+    req.validated = result.data;
+    if (result.data.body !== undefined) {
+        req.body = result.data.body;
+    }
+    next();
+};

@@ -1,32 +1,111 @@
 import express from "express";
 import cors from "cors";
+import helmet from "helmet";
+import cookieParser from "cookie-parser";
+import { rateLimit } from "express-rate-limit";
+import multer from "multer";
 
+import authRouter from "./routes/auth.js";
+import categoryRouter from "./routes/category.js";
+import transactionRouter from "./routes/transaction.js";
+import summaryRouter from "./routes/summary.js";
+import budgetRouter from "./routes/budget.js";
+import importRouter from "./routes/import.js";
+import groupRouter from "./routes/group.js";
+import { ApiError } from "./utils/ApiError.js";
 
 const app = express();
-app.use(cors({
-    origin:process.env.CORS_ORIGIN,
-    credentials:true
-}));
 
+app.use(helmet());
+
+const rawOrigins = process.env.CORS_ORIGIN && process.env.CORS_ORIGIN !== "*"
+    ? process.env.CORS_ORIGIN.split(",").map((o) => o.trim()).filter(Boolean)
+    : ["http://localhost:5173"];
+
+app.use(
+    cors({
+        origin: (origin, callback) => {
+            if (!origin || rawOrigins.includes(origin)) {
+                return callback(null, true);
+            }
+            return callback(new ApiError(403, "Not allowed by CORS"));
+        },
+        credentials: true,
+    })
+);
+
+app.use(cookieParser());
 app.use(express.json({ limit: "10mb" }));
+app.use(express.urlencoded({ limit: "10mb", extended: true }));
 
-app.use(express.urlencoded({limit:"10mb",extended:true}))
+const apiLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        statusCode: 429,
+        message: "Too many requests, please try again later.",
+    },
+    skip: () => process.env.NODE_ENV === "test",
+});
 
-// app.use(express.static());
-import userRouter from "./routes/auth.js";
+app.use("/api/v1", apiLimiter);
 
-app.use("/api/v1/users",userRouter);
+// Routes
+app.use("/api/v1/auth", authRouter);
+app.use("/api/v1/users", authRouter);
+app.use("/api/v1/categories", categoryRouter);
+app.use("/api/v1/transactions", transactionRouter);
+app.use("/api/v1/summary", summaryRouter);
+app.use("/api/v1/budgets", budgetRouter);
+app.use("/api/v1/import", importRouter);
+app.use("/api/v1/groups", groupRouter);
 
-import categoryRouter from "./routes/category.js";
+// Global error handler
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+    if (err instanceof multer.MulterError) {
+        const message = err.code === "LIMIT_FILE_SIZE"
+            ? "File size exceeds 2 MB limit"
+            : err.message;
+        return res.status(400).json({
+            success: false,
+            statusCode: 400,
+            message,
+            errors: [],
+        });
+    }
 
-app.use("/api/v1/categories",categoryRouter);
+    if (err?.name === "CastError") {
+        return res.status(400).json({
+            success: false,
+            statusCode: 400,
+            message: "Invalid ID format",
+            errors: [],
+        });
+    }
 
-import transactionRouter from "./routes/transaction.js";
+    if (err?.code === 11000) {
+        return res.status(409).json({
+            success: false,
+            statusCode: 409,
+            message: "Duplicate record exists",
+            errors: [],
+        });
+    }
 
-app.use("/api/v1/transactions",transactionRouter);
+    const statusCode = Number.isInteger(err?.statusCode) ? err.statusCode : 500;
+    const message = err?.message || "Internal Server Error";
+    const errors = Array.isArray(err?.errors) ? err.errors : [];
 
-import summaryRouter from "./routes/summary.js";
-
-app.use("/api/v1/summary",summaryRouter);
+    return res.status(statusCode).json({
+        success: false,
+        statusCode,
+        message,
+        errors,
+    });
+});
 
 export default app;

@@ -2,6 +2,12 @@ import { useState, useEffect } from "react";
 import API from "../api/axiosInstance";
 import styles from "./TransactionModal.module.css";
 
+function toDateInputValue(dateVal) {
+  if (!dateVal) return new Date().toISOString().slice(0, 10);
+  const d = new Date(dateVal);
+  return Number.isNaN(d.getTime()) ? new Date().toISOString().slice(0, 10) : d.toISOString().slice(0, 10);
+}
+
 export default function TransactionModal({ onClose, onSaved, editData }) {
   const isEdit = !!editData;
 
@@ -11,29 +17,26 @@ export default function TransactionModal({ onClose, onSaved, editData }) {
     type: editData?.type ?? "expense",
     category: editData?.category?._id ?? editData?.category ?? "",
     note: editData?.note ?? "",
+    date: toDateInputValue(editData?.date),
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  // Fetch categories on mount
   useEffect(() => {
     API.get("/categories")
       .then((res) => {
-        // getCategories wraps result in { data: [...] }
         const raw = res.data.data;
         setCategories(Array.isArray(raw) ? raw : raw?.data ?? []);
       })
       .catch(() => setCategories([]));
   }, []);
 
-  // Filter categories to match selected type
   const filteredCats = categories.filter((c) => c.type === form.type);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     setForm((prev) => {
       const next = { ...prev, [name]: value };
-      // Reset category when type changes
       if (name === "type") next.category = "";
       return next;
     });
@@ -49,22 +52,19 @@ export default function TransactionModal({ onClose, onSaved, editData }) {
     setLoading(true);
     setError("");
     try {
-      if (isEdit) {
-        await API.put(`/transactions/${editData._id}`, {
-          amount: Number(form.amount),
-          type: form.type,
-          category: form.category,
-          note: form.note,
-        });
-      } else {
-        await API.post("/transactions", {
-          amount: Number(form.amount),
-          type: form.type,
-          category: form.category,
-          note: form.note,
-        });
-      }
-      onSaved();
+      const payload = {
+        amount: Number(form.amount),
+        type: form.type,
+        category: form.category,
+        note: form.note,
+        date: form.date || undefined,
+      };
+
+      const res = isEdit
+        ? await API.put(`/transactions/${editData._id}`, payload)
+        : await API.post("/transactions", payload);
+
+      onSaved(res.data?.data);
       onClose();
     } catch (err) {
       setError(err.response?.data?.message || "Something went wrong.");
@@ -73,7 +73,6 @@ export default function TransactionModal({ onClose, onSaved, editData }) {
     }
   };
 
-  // Close on backdrop click
   const handleBackdrop = (e) => {
     if (e.target === e.currentTarget) onClose();
   };
@@ -81,7 +80,6 @@ export default function TransactionModal({ onClose, onSaved, editData }) {
   return (
     <div className={styles.backdrop} onClick={handleBackdrop} role="dialog" aria-modal="true" aria-label={isEdit ? "Edit transaction" : "Add transaction"}>
       <div className={styles.modal}>
-        {/* Header */}
         <div className={styles.modalHeader}>
           <h2 className={styles.modalTitle}>{isEdit ? "Edit transaction" : "Add transaction"}</h2>
           <button className={styles.closeBtn} onClick={onClose} aria-label="Close">
@@ -91,11 +89,9 @@ export default function TransactionModal({ onClose, onSaved, editData }) {
           </button>
         </div>
 
-        {/* Form */}
         <form onSubmit={handleSubmit} className={styles.form} noValidate>
           {error && <p className={styles.error}>{error}</p>}
 
-          {/* Type toggle */}
           <div className={styles.fieldGroup}>
             <label className={styles.label}>Type</label>
             <div className={styles.typeToggle}>
@@ -118,7 +114,6 @@ export default function TransactionModal({ onClose, onSaved, editData }) {
             </div>
           </div>
 
-          {/* Amount */}
           <div className={styles.fieldGroup}>
             <label htmlFor="tx-amount" className={styles.label}>Amount (₹)</label>
             <input
@@ -135,7 +130,6 @@ export default function TransactionModal({ onClose, onSaved, editData }) {
             />
           </div>
 
-          {/* Category */}
           <div className={styles.fieldGroup}>
             <label htmlFor="tx-category" className={styles.label}>Category</label>
             <select
@@ -156,7 +150,18 @@ export default function TransactionModal({ onClose, onSaved, editData }) {
             )}
           </div>
 
-          {/* Note */}
+          <div className={styles.fieldGroup}>
+            <label htmlFor="tx-date" className={styles.label}>Date</label>
+            <input
+              id="tx-date"
+              type="date"
+              name="date"
+              value={form.date}
+              onChange={handleChange}
+              className={styles.input}
+            />
+          </div>
+
           <div className={styles.fieldGroup}>
             <label htmlFor="tx-note" className={styles.label}>Note <span className={styles.optional}>(optional)</span></label>
             <input
@@ -167,11 +172,10 @@ export default function TransactionModal({ onClose, onSaved, editData }) {
               value={form.note}
               onChange={handleChange}
               className={styles.input}
-              maxLength={100}
+              maxLength={250}
             />
           </div>
 
-          {/* Actions */}
           <div className={styles.actions}>
             <button type="button" className={styles.cancelBtn} onClick={onClose}>
               Cancel

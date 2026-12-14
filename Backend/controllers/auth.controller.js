@@ -1,86 +1,145 @@
-import {asyncHandler} from "../utils/asyncHandler.js";
-import {ApiError} from "../utils/ApiError.js";
-import {ApiResponse} from "../utils/ApiResponse.js";
-import {User} from "../models/User.model.js";
-import jwt from 'jsonwebtoken';
+import crypto from "crypto";
+import jwt from "jsonwebtoken";
+import { asyncHandler } from "../utils/asyncHandler.js";
+import { ApiError } from "../utils/ApiError.js";
+import { ApiResponse } from "../utils/ApiResponse.js";
+import { User } from "../models/User.model.js";
 
-
-// const generatingAccessToken = async (userId) => {
-//     try{
-//         const user = await User.findById(userId);
-//     const accessToken = user.generateAccessToken();
-//     await user.save({validateBeforeSave:false});
-//     return {accessToken};
-//     }catch(error){
-//         throw new ApiError(500,"Something went wrong");
-//     }
-//     }
-// NOT NECCESSARY AS WE HAVE DEFINED THIS FUNCTION IN USER MODEL ITSELF
-
-const userRegister = asyncHandler(async (req,res) => {
-    const{name,email,password} = req.body || {};
-
-    if ([name, email, password].some(field => !field)) {
-    throw new ApiError(400, "All fields are required");
+function hashToken(token) {
+    return crypto.createHash("sha256").update(token).digest("hex");
 }
-    const existingUser = await User.findOne({
-        $or:[{email},{name}]
-    })
-    if(existingUser){
-        throw new ApiError(409,"User with email or name already exists");
+
+export function getRefreshCookieOptions() {
+    const isProd = process.env.NODE_ENV === "production";
+    return {
+        httpOnly: true,
+        secure: isProd || process.env.COOKIE_SECURE === "true",
+        sameSite: isProd ? "none" : "lax",
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+        path: "/",
+    };
+}
+
+const userRegister = asyncHandler(async (req, res) => {
+    const { name, email, password } = req.body;
+    const normalizedEmail = email.toLowerCase().trim();
+
+    const existingUser = await User.findOne({ email: normalizedEmail });
+    if (existingUser) {
+        throw new ApiError(409, "User with this email already exists");
     }
+
     const user = await User.create({
         name,
-        email,
-        password
-    })
+        email: normalizedEmail,
+        password,
+    });
 
-    const createdUser = await User.findById(user._id).select("-password");
-
-    if(!createdUser){
-        throw new ApiError(500,"Something went wrong");
+    const createdUser = await User.findById(user._id).select("-password -refreshToken");
+    if (!createdUser) {
+        throw new ApiError(500, "Something went wrong while creating user");
     }
+
     return res.status(201).json(
-        new ApiResponse(200,createdUser,"User registered successfully")
-    )
+        new ApiResponse(201, createdUser, "User registered successfully")
+    );
+});
 
-})
+const userLogin = asyncHandler(async (req, res) => {
+    const { email, password } = req.body;
+    const normalizedEmail = email.toLowerCase().trim();
 
-const userLogin = asyncHandler(async (req,res) => {
-    const {email,password} = req.body||{};
-
-    if(!password || !email){
-        throw new ApiError(400,"Email and password is required");
-    }
-
-    const user = await User.findOne({email})
-    if(!user){
-        throw new ApiError(401,"User is not registered");
+    const user = await User.findOne({ email: normalizedEmail });
+    if (!user) {
+        throw new ApiError(401, "Invalid email or password");
     }
 
     const isPasswordValid = await user.isPasswordCorrect(password);
-
-    if(!isPasswordValid){
-        throw new ApiError(401,"Invalid credentials");
+    if (!isPasswordValid) {
+        throw new ApiError(401, "Invalid email or password");
     }
+
     const accessToken = user.generateAccessToken();
+    const refreshToken = user.generateRefreshToken();
 
-    const userLoggedIn = await User.findById(user._id).select("-password");
+    user.refreshToken = hashToken(refreshToken);
+    await user.save({ validateBeforeSave: false });
 
-    if(!userLoggedIn){
-        throw new ApiError(400,"User is not logged in");
+    const userLoggedIn = await User.findById(user._id).select("-password -refreshToken");
+
+    return res
+        .status(200)
+        .cookie("refreshToken", refreshToken, getRefreshCookieOptions())
+        .json(
+            new ApiResponse(
+                200,
+                { user: userLoggedIn, accessToken },
+                "User logged in successfully"
+            )
+        );
+});
+
+const refreshAccessToken = asyncHandler(async (req, res) => {
+    const incomingRefreshToken = req.cookies?.refreshToken;
+    if (!incomingRefreshToken) {
+        throw new ApiError(401, "Refresh token missing");
     }
 
-    res
-    .status(200)
-    .json(
-        new ApiResponse(200,
-            { user: userLoggedIn, accessToken },
-            "User logged in successfully"
-        )
-    )
-})
+    const refreshSecret = process.env.REFRESH_TOKEN_SECRET || `${process.env.ACCESS_TOKEN_SECRET}_refresh`;
+    let decoded;
+    try {
+        decoded = jwt.verify(incomingRefreshToken, refreshSecret);
+    } catch {
+        throw new ApiError(401, "Invalid or expired refresh token");
+    }
 
+    const user = await User.findById(decoded._id).select("+refreshToken -password");
+    if (!user || !user.refreshToken || user.refreshToken !== hashToken(incomingRefreshToken)) {
+        throw new ApiError(401, "Refresh token revoked or invalid");
+    }
 
+    const newAccessToken = user.generateAccessToken();
+    const newRefreshToken = user.generateRefreshToken();
 
-export {userRegister,userLogin};
+    user.refreshToken = hashToken(newRefreshToken);
+    await user.save({ validateBeforeSave: false });
+
+    const safeUser = await User.findById(user._id).select("-password -refreshToken");
+
+    return res
+        .status(200)
+        .cookie("refreshToken", newRefreshToken, getRefreshCookieOptions())
+        .json(
+            new ApiResponse(
+                200,
+                { user: safeUser, accessToken: newAccessToken },
+                "Access token refreshed"
+            )
+        );
+});
+
+const userLogout = asyncHandler(async (req, res) => {
+    const incomingRefreshToken = req.cookies?.refreshToken;
+
+    if (incomingRefreshToken) {
+        const refreshSecret = process.env.REFRESH_TOKEN_SECRET || `${process.env.ACCESS_TOKEN_SECRET}_refresh`;
+        try {
+            const decoded = jwt.verify(incomingRefreshToken, refreshSecret);
+            await User.findByIdAndUpdate(decoded._id, { $unset: { refreshToken: 1 } });
+        } catch {
+            // Even if token expired/invalid, clear cookie cleanly
+        }
+    } else if (req.user?._id) {
+        await User.findByIdAndUpdate(req.user._id, { $unset: { refreshToken: 1 } });
+    }
+
+    const cookieOpts = getRefreshCookieOptions();
+    delete cookieOpts.maxAge;
+
+    return res
+        .status(200)
+        .clearCookie("refreshToken", cookieOpts)
+        .json(new ApiResponse(200, null, "User logged out successfully"));
+});
+
+export { userRegister, userLogin, refreshAccessToken, userLogout };

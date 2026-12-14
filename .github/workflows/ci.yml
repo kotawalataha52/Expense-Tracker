@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Run backend tests
+        run: npm test
+        env:
+          NODE_ENV: test
+          ACCESS_TOKEN_SECRET: test_access_secret_ci
+          REFRESH_TOKEN_SECRET: test_refresh_secret_ci
+          ACCESS_TOKEN_EXPIRY: 15m
+          REFRESH_TOKEN_EXPIRY: 7d
+          CORS_ORIGIN: http://localhost:5173
+
+      - name: Install and build frontend
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+          npm --prefix frontend run lint

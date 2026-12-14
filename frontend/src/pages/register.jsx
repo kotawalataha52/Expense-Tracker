@@ -34,13 +34,13 @@ export default function Register() {
     setError("");
     try {
       // Register user
-      await API.post("/users/register", {
+      await API.post("/auth/register", {
         name: formData.name,
         email: formData.email,
         password: formData.password,
       });
       // Auto-login after registration
-      const { data } = await API.post("/users/login", {
+      const { data } = await API.post("/auth/login", {
         email: formData.email,
         password: formData.password,
       });
